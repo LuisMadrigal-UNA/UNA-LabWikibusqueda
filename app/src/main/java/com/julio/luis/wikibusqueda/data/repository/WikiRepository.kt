@@ -1,10 +1,14 @@
 package com.julio.luis.wikibusqueda.data.repository
 
-import com.julio.luis.wikibusqueda.data.model.WikiResponse
-import com.julio.luis.wikibusqueda.data.network.WikiApiService
+import com.julio.luis.wikibusqueda.data.model.WikiSearchResponse
+import com.julio.luis.wikibusqueda.data.network.WikiApi
+import com.julio.luis.wikibusqueda.util.WikiConstants
 
-class WikiRepository(private val apiService: WikiApiService) {
-    suspend fun search(query: String): WikiResponse {
-        return apiService.searchWikipedia(query)
+class WikiRepository {
+    suspend fun searchPages(query: String): WikiSearchResponse {
+        return WikiApi.retrofitService.searchPages(
+            query = query,
+            limit = WikiConstants.SEARCH_LIMIT
+        )
     }
 }

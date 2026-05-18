@@ -1,73 +1,178 @@
 package com.julio.luis.wikibusqueda.ui.screens
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import coil.compose.rememberAsyncImagePainter
+import com.julio.luis.wikibusqueda.data.model.WikiPage
+import com.julio.luis.wikibusqueda.util.HtmlUtils
+import com.julio.luis.wikibusqueda.viewmodel.WikiUiState
 import com.julio.luis.wikibusqueda.viewmodel.WikiViewModel
 
 @Composable
 fun SearchScreen(
     viewModel: WikiViewModel,
+    onNavigateToArticle: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var query by remember { mutableStateOf("") }
-    val searchResults by viewModel.searchResults.collectAsState()
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp)
-    ) {
-        Text(
-            text = "Wikipedia Search",
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold
-        )
-        
-        Spacer(modifier = Modifier.height(16.dp))
+    Scaffold(
+        modifier = modifier,
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .padding(16.dp)
+        ) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = {
+                    query = it
+                    viewModel.onSearchQueryChanged(it)
+                },
+                label = { Text("Buscar artículo...") },
+                modifier = Modifier.fillMaxWidth()
+            )
 
-        OutlinedTextField(
-            value = query,
-            onValueChange = {
-                query = it
-                if (it.isNotEmpty()) {
-                    viewModel.search(it)
-                }
-            },
-            label = { Text("Search...") },
-            modifier = Modifier.fillMaxWidth(),
-        )
+            Spacer(modifier = Modifier.height(16.dp))
 
-        Spacer(modifier = Modifier.height(16.dp))
-
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
-            items(searchResults) { page ->
-                Column(modifier = Modifier.padding(vertical = 8.dp)) {
-                    Text(text = page.title, fontWeight = FontWeight.Bold)
-                    page.snippet?.let {
-                        Text(text = it, fontSize = 14.sp)
+            when (val state = viewModel.uiState) {
+                is WikiUiState.Loading -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
                     }
                 }
-                HorizontalDivider()
+                is WikiUiState.Success -> {
+                    WikiList(pages = state.results, onNavigateToArticle = onNavigateToArticle)
+                }
+                is WikiUiState.Error -> {
+                    Text("Error al cargar resultados", color = MaterialTheme.colorScheme.error)
+                }
+                is WikiUiState.Idle -> {
+                    Text("Empieza a escribir para buscar")
+                }
             }
         }
     }
+}
+
+@Composable
+fun WikiList(pages: List<WikiPage>, onNavigateToArticle: (String) -> Unit) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(pages) { page ->
+            WikiCardRow(page = page, onClick = { onNavigateToArticle(page.key) })
+        }
+    }
+}
+
+@Composable
+fun WikiCardRow(page: WikiPage, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clickable(onClick = onClick),
+        elevation = CardDefaults.cardElevation(2.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            WikiAdaptiveIcon(page = page)
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = page.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                page.description?.let {
+                    Text(
+                        text = HtmlUtils.cleanHtml(it),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun WikiAdaptiveIcon(page: WikiPage) {
+    val iconColor = remember(page.id) {
+        val colors = listOf(
+            Color(0xFFEF5350), Color(0xFF42A5F5), Color(0xFF66BB6A),
+            Color(0xFFFFCA28), Color(0xFFAB47BC), Color(0xFF26C6DA),
+            Color(0xFFFFA726), Color(0xFFEC407A), Color(0xFF78909C)
+        )
+        colors[Math.abs(page.id) % colors.size]
+    }
+
+    val imageUrl = page.thumbnail?.url?.let {
+        if (it.startsWith("//")) "https:$it" else it
+    } ?: ""
+
+    Box(
+        modifier = Modifier
+            .size(80.dp)
+            .clip(CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(id = com.julio.luis.wikibusqueda.R.drawable.ic_launcher_background),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            colorFilter = ColorFilter.tint(iconColor)
+        )
+
+        SobrescribirForeground(imageUrl = imageUrl, title = page.title)
+    }
+}
+
+@Composable
+fun SobrescribirForeground(imageUrl: String, title: String) {
+    Image(
+        painter = if (imageUrl.isNotEmpty()) {
+            rememberAsyncImagePainter(
+                model = imageUrl,
+                error = painterResource(id = com.julio.luis.wikibusqueda.R.drawable.ic_generic_card_search),
+                placeholder = painterResource(id = com.julio.luis.wikibusqueda.R.drawable.ic_generic_card_search)
+            )
+        } else {
+            painterResource(id = com.julio.luis.wikibusqueda.R.drawable.ic_generic_card_search)
+        },
+        contentDescription = title,
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(8.dp)
+            .clip(CircleShape),
+        contentScale = ContentScale.Crop
+    )
 }
